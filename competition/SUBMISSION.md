@@ -19,27 +19,26 @@ The text-mode offline bake called the HF tokenizer once per row, then ran a seco
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+Reference row `mistral-small-4-data-processing-cpu16`, CPU only, 16 map workers pinned on CPUs 0–15, whole pinned FineWeb-Edu 100k-row sample per launch, 3 interleaved repeats per side plus one discarded warm-up per side, base `70cd62be9e925056afac9b8fa005bb72573079f8`. Measured on Modal CPU containers (H100-class host).
+
+- whole sample: 2,787.0 → 3,717.3 rows/s = **1.334 (+33.4%)**, the only point, outside noise. Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch.
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+HALO_BATCHED_TEXT_TOKENIZE=1 python scripts/benchmarks/reference/compare.py measure mistral-small-4-data-processing-cpu16
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+No GPUs (CPU row, 16 cores); ~8 minutes from an empty scratch root and HF cache including downloads. Full A/B: `python scripts/benchmarks/reference/compare.py run mistral-small-4-data-processing-cpu16 --base 70cd62be9e925056afac9b8fa005bb72573079f8`; report: `python scripts/benchmarks/reference/compare.py report <root>/results/mistral-small-4-data-processing-cpu16`.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+Nothing — TRL's `_pack_bfd` is reused as-is; all changes are in Halo's own pipeline code.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+Text mode only (`mode: text`); chat/VLM paths and unpacked text artifacts (`pack_sequences: false`, which publishes attention_mask) keep the old per-row map and filter. The fused rejection path preserves the exact kept-row sequence, verified by the kit's batch_digests and by a local per-row vs batched parity test. Not measured: tokenization-row clock, other tokenizers, multi-node.
 
 ## Acknowledgment
 
-<!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
-
-- Rules read and accepted by: <!-- @github-handle, YYYY-MM-DD -->
+- Rules read and accepted by: @farsadf, 2026-12-07
