@@ -147,20 +147,36 @@ def _load_map_callable(payload: bytes, cache_key: str) -> Callable:
     return ForkingPickler.loads(payload)
 
 
+# Forked workers inherit this registry (copy-on-write), so a callable registered before the pool spawns is
+# handed over by key instead of by payload: the worker reuses the parent's already-loaded object and skips
+# re-parsing a captured tokenizer (~0.7 s wall for 16 workers).
+_FN_REGISTRY: dict[str, Callable] = {}
+
+
+def _registry_load_map_callable(cache_key: str) -> Callable:
+    return _FN_REGISTRY[cache_key]
+
+
 class _PickledOnceCallable:
     """A multi-worker map callable that pickles itself once: ``datasets`` pickles the callable into each task serially,
     about a second each for a captured tokenizer. ``cache_key`` rides along so the fingerprint ``datasets`` takes of
-    the bytes, which hold no helper's source, changes with the cache name."""
+    the bytes, which hold no helper's source, changes with the cache name. Under the fork start method the callable
+    is instead looked up in the fork-inherited :data:`_FN_REGISTRY`, so workers never re-unpickle it."""
 
     def __init__(self, fn: Callable, fn_kwargs: dict | None, cache_key: str):
         self._fn = functools.partial(fn, **fn_kwargs) if fn_kwargs else fn
         self._cache_key = cache_key
         self._payload: bytes | None = None
+        _FN_REGISTRY[cache_key] = self._fn
 
     def __call__(self, *args, **kwargs):
         return self._fn(*args, **kwargs)
 
     def __reduce__(self):
+        import multiprocessing
+
+        if multiprocessing.get_start_method(allow_none=True) == "fork":
+            return _registry_load_map_callable, (self._cache_key,)
         if self._payload is None:
             # The pickler the pool's task queue uses, so a worker rebuilds what a per-task pickle would carry.
             self._payload = bytes(ForkingPickler.dumps(self._fn))
