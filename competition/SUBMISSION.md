@@ -5,17 +5,17 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## Track
 
-- Track: <!-- for example opt-gemma or ft-gpt-oss -->
-- Model: <!-- its Hub ID, for example openai/gpt-oss-20b: the same value as extra.model in submission.yaml -->
-- Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
-- Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
-- Team lead: <!-- @github-handle -->
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Track: opt-mistral
+- Model: mistralai/Mistral-Small-4-119B-2603
+- Category (optimization tracks): data-processing
+- Reference row (optimization tracks): mistral-small-4-data-processing-cpu16
+- Best-use tracks: modal
+- Team lead: @farsadf
+- Branch of the public fork that holds the final code: work
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+The text-mode offline bake called the HF tokenizer once per row, then ran a second full pass over the corpus to scan for rejection rows, and wrote a 91M-element int64 attention_mask that packing discards. Now the tokenize map encodes each batch in a single tokenizer call (identical ids), emits only the rows the rejection filter kept (same row sequence), omits attention_mask when packing, uses 4096-row map / 8192-row write batches, and the pack map runs one task per worker instead of one per 1000-row batch. The published packed artifact is byte-identical (the kit's batch_digests pass); the whole bake gets faster.
 
 ## Result
 
