@@ -22,7 +22,12 @@ from halo.data.completion_spans import (
     resolve_span_bounds,
 )
 from halo.data.conversation import TEMPLATE_COLUMN_KNOBS, reject_unsupported_media_parts, resolve_json_value
-from halo.data.pipeline.coordinated_map import coordinated_filter, coordinated_map, resolve_map_num_proc
+from halo.data.pipeline.coordinated_map import (
+    coordinated_filter,
+    coordinated_filter_valid_rows,
+    coordinated_map,
+    resolve_map_num_proc,
+)
 from halo.data.pipeline.rejected_rows import is_valid_example, report_rejected_rows
 from halo.data.pipeline.text_rows import (
     BATCHED_TEXT_TOKENIZE,
@@ -242,14 +247,13 @@ def tokenize_dataset(
 
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
     if config.mode == "text" and BATCHED_TEXT_TOKENIZE:
-        # Fused variant: the map drops the rows the rejection filter would (invalid/empty text,
-        # empty final ids), so no second pass materializes the corpus; and when packing, the
-        # attention_mask column is omitted — coordinated_pack drops it before packing anyway,
-        # so the published artifact's digests are unchanged.
-        emit_mask = not config.pack_sequences
-        map_kwargs: dict[str, Any] = {}
-        if not emit_mask:
-            map_kwargs["features"] = Features({"input_ids": Sequence(Value("int64"))})
+        # Batched, dealt variant: one tokenizer call per 8192-row batch (rows are independent and
+        # order-preserving), and deal_rows=True deals the rows to the workers in turn — the pinned
+        # sample's 16 contiguous shards hold 0.93x-1.15x the mean text, so the longest shard set the
+        # map's wall time. The map writes one row per input row (a dealt map cannot drop any), so the
+        # rejection scan runs afterwards in Arrow in-process via coordinated_filter_valid_rows.
+        # coordinated_pack drops attention_mask before packing, so the published artifact's digests
+        # are unchanged.
         tokenized = coordinated_map(
             dataset,
             build_batched_text_row_processor(
@@ -258,22 +262,22 @@ def tokenize_dataset(
                 text_field=config.text_field,
                 append_eos=config.append_eos,
                 truncate=not config.pack_sequences,
-                drop_rejected=True,
-                emit_mask=emit_mask,
+                drop_rejected=False,
+                emit_mask=True,
             ),
             desc=f"tokenizing {split_name}",
             num_proc=resolve_map_num_proc(config.num_proc),
             # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
             remove_columns=list(dataset.column_names),
             batched=True,
-            # One batch per worker (16 workers x ~6250 rows) instead of 4096: fewer tokenizer calls,
-            # keep-lists and writer flushes. Rows are independent and order-preserving, so the
-            # packed artifact is unchanged.
             batch_size=8192,
             writer_batch_size=16384,
-            **map_kwargs,
+            deal_rows=True,
         )
         original_len = len(dataset)
+        tokenized = coordinated_filter_valid_rows(
+            tokenized, desc=f"filtering {split_name}", num_proc=resolve_map_num_proc(config.num_proc)
+        )
         filtered_len = len(tokenized)
         if original_len > 0 and filtered_len == 0:
             raise ValueError(

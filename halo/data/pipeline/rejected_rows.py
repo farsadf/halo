@@ -3,6 +3,9 @@
 import logging
 from typing import Any
 
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 from datasets import Dataset, DatasetDict
 
 from halo.data.conversation import TEXT_PART_TYPES
@@ -96,6 +99,56 @@ def is_valid_example(row: dict[str, Any], filter_field: str = "input_ids") -> bo
         return False
     mask = row.get("attention_mask")
     return mask is None or any(mask)
+
+
+def _is_integer_list(kind: pa.DataType) -> bool:
+    return (pa.types.is_list(kind) or pa.types.is_large_list(kind)) and pa.types.is_integer(kind.value_type)
+
+
+def is_judged_in_arrow(schema: pa.Schema, filter_field: str = "input_ids") -> bool:
+    """Whether :func:`valid_example_mask` can judge rows of ``schema``: ``filter_field`` and any ``attention_mask``
+    hold lists of integers, whose stored values are the values a row predicate reads."""
+    names = schema.names
+    if filter_field not in names or not _is_integer_list(schema.field(filter_field).type):
+        return False
+    return "attention_mask" not in names or _is_integer_list(schema.field("attention_mask").type)
+
+
+def _scan_rows_with_nonzero(lists: pa.ListArray | pa.LargeListArray) -> np.ndarray:
+    """Per row of an integer-list array, whether it holds a non-zero value, a null value counting as zero. Reads only
+    the span of child values the rows' offsets cover, as an array may be a slice of a longer column."""
+    offsets = lists.offsets.to_numpy()
+    values = lists.values.slice(offsets[0], offsets[-1] - offsets[0])
+    nonzero = pc.fill_null(pc.not_equal(values, 0), False).to_numpy(zero_copy_only=False)
+    seen = np.concatenate(([0], np.cumsum(nonzero)))
+    offsets = offsets - offsets[0]
+    return seen[offsets[1:]] > seen[offsets[:-1]]
+
+
+def _rows_with_nonzero(lists: pa.ChunkedArray) -> np.ndarray:
+    """:func:`_scan_rows_with_nonzero`, settled by each row's first value where it is non-zero: only a row opening
+    with a zero or null (a rejection row, a left-padded one) is scanned, so a mask of ones costs one read per row. Runs
+    on the chunks as they are, as concatenating them would copy, and page in, every value of the column."""
+    lengths = pc.fill_null(pc.list_value_length(lists), 0).to_numpy()
+    keep = np.zeros(len(lengths), dtype=bool)
+    first = pc.list_flatten(pc.list_slice(lists, 0, 1))
+    keep[lengths > 0] = pc.fill_null(pc.not_equal(first, 0), False).to_numpy()
+    undecided = np.flatnonzero((lengths > 0) & ~keep)
+    if len(undecided):
+        keep[undecided] = _scan_rows_with_nonzero(lists.take(pa.array(undecided)).combine_chunks())
+    return keep
+
+
+def valid_example_mask(table: pa.Table, filter_field: str = "input_ids") -> np.ndarray:
+    """:func:`is_valid_example` per row of an Arrow table that :func:`is_judged_in_arrow` accepts, from list offsets and
+    first mask values, scanning only a mask that opens with a zero or null, so no id becomes a Python object: a
+    non-null, non-empty ``filter_field`` list beside an ``attention_mask`` that is absent, null or holds a non-zero
+    value."""
+    keep = pc.fill_null(pc.greater(pc.list_value_length(table.column(filter_field)), 0), False).to_numpy()
+    if "attention_mask" in table.column_names:
+        mask = table.column("attention_mask")
+        keep &= mask.is_null().to_numpy() | _rows_with_nonzero(mask)
+    return keep
 
 
 def dataset_total_size(dataset: Dataset | DatasetDict) -> int:
