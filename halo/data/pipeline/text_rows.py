@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
+import pyarrow as pa
 from transformers import PreTrainedTokenizer
 
 from halo.data.chat_render import (
@@ -243,7 +244,7 @@ def build_batched_text_row_processor(
     truncate: bool = True,
     drop_rejected: bool = False,
     emit_mask: bool = True,
-) -> Callable[[dict[str, list[Any]]], dict[str, list[list[int]]]]:
+) -> Callable[[dict[str, list[Any]]], Any]:  # returns a pa.Table of list<int64> columns
     """Batched twin of :func:`build_text_row_processor`: encodes all non-empty texts of the batch in one
     ``tokenizer(...)`` call, then applies the same EOS append, truncation and rejection rules per row.
     With ``drop_rejected`` the map emits only the rows the rejection filter would keep (identical row
@@ -287,9 +288,12 @@ def build_batched_text_row_processor(
             out_ids.append(ids)
             if out_mask is not None:
                 out_mask.append([1] * len(ids))
-        result: dict[str, list[list[int]]] = {"input_ids": out_ids}
+        # Return Arrow columns directly: the datasets writer then takes write_table and skips its
+        # OptimizedTypedSequence conversion of nested python lists (~0.8 s per shard). Same values,
+        # same list<int64> type, same row order, so the written cache and digests are unchanged.
+        columns = {"input_ids": pa.array(out_ids, type=pa.list_(pa.int64()))}
         if out_mask is not None:
-            result["attention_mask"] = out_mask
-        return result
+            columns["attention_mask"] = pa.array(out_mask, type=pa.list_(pa.int64()))
+        return pa.table(columns)
 
     return process_batch
