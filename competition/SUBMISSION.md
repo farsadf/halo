@@ -15,7 +15,16 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-The text-mode offline bake called the HF tokenizer once per row, then ran a second full pass over the corpus to scan for rejection rows, and wrote a 91M-element int64 attention_mask that packing discards. Now the tokenize map encodes each batch in a single tokenizer call (identical ids), emits only the rows the rejection filter kept (same row sequence), omits attention_mask when packing, uses 4096-row map / 8192-row write batches, and the pack map runs one task per worker instead of one per 1000-row batch. The published packed artifact is byte-identical (the kit's batch_digests pass); the whole bake gets faster.
+The text-mode offline bake called the HF tokenizer once per row through the transformers wrapper, gave each of the 16
+map workers a contiguous shard (the pinned sample's shards hold 0.93–1.15× the mean text, so the longest shard set
+the map's wall time), re-scanned every tokenized row in a second worker-pool filter, and stored the ids as int64.
+Now the bake: encodes each 8192-row batch in one `backend.encode_batch_fast` call (hf backend only; ids identical,
+offsets are the only thing skipped) returning Arrow columns at base's stored widths (list<int32> ids, list<int8>
+mask built from the ids' offsets); deals rows to the workers round-robin (`deal_rows`, stride 1024) and reads the
+output back in input order through an indices mapping; judges the rejection rows in one Arrow pass in-process
+(`valid_example_mask`); and the pack map runs one task per worker. Map workers also reuse the parent's callable
+via a fork-inherited registry instead of re-parsing the tokenizer, and the tokenizer content hash is memoized.
+The published packed artifact is byte-identical to base (the kit's `batch_digests` pass).
 
 ## Result
 
