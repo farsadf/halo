@@ -22,6 +22,7 @@ from halo.data.conversation import (
 )
 from halo.data.pipeline.rejected_rows import build_rejection_row
 from halo.data.token_alignment import ALIGNED_ROW_COLUMNS, tokenize_aligned_training_conversation
+from halo.env import env_flag
 from halo.models.introspection.context_window import is_bounded_length
 
 _TEXT_RENDER_KNOBS = (
@@ -226,3 +227,54 @@ def build_text_row_processor(
         return {"input_ids": ids, "attention_mask": [1] * len(ids)}
 
     return process_row
+
+
+# One tokenizer call per batch instead of per row is much faster on a fast (Rust) tokenizer and produces
+# identical ids: same call, same add_special_tokens/truncation flags, batched encoding is deterministic.
+# 0 restores the per-row map.
+BATCHED_TEXT_TOKENIZE = env_flag("HALO_BATCHED_TEXT_TOKENIZE", True)
+
+
+def build_batched_text_row_processor(
+    tokenizer: PreTrainedTokenizer,
+    max_length: int,
+    text_field: str = "text",
+    append_eos: bool = True,
+    truncate: bool = True,
+) -> Callable[[dict[str, list[Any]]], dict[str, list[list[int]]]]:
+    """Batched twin of :func:`build_text_row_processor`: encodes all non-empty texts of the batch in one
+    ``tokenizer(...)`` call, then applies the same EOS append, truncation and rejection-row rules per row,
+    so the mapped output is row-for-row identical to the per-row map."""
+    eos_id = tokenizer.eos_token_id
+
+    def process_batch(batch: dict[str, list[Any]]) -> dict[str, list[list[int]]]:
+        texts = batch[text_field]
+        keep = [isinstance(text, str) and bool(text) for text in texts]
+        enc: list[list[int]] = []
+        if any(keep):
+            enc = tokenizer(
+                [text for text, ok in zip(texts, keep) if ok],
+                add_special_tokens=False,
+                truncation=False,
+            )["input_ids"]
+        add_eos = append_eos and eos_id is not None
+        cap = (max_length - 1 if add_eos else max_length) if truncate else None
+        out_ids: list[list[int]] = []
+        out_mask: list[list[int]] = []
+        next_enc = 0
+        for text, ok in zip(texts, keep):
+            if not ok:
+                out_ids.append([0])
+                out_mask.append([0])
+                continue
+            ids = list(enc[next_enc])
+            next_enc += 1
+            if cap is not None and len(ids) > cap:
+                ids = ids[:cap]
+            if add_eos:
+                ids = ids + [eos_id]
+            out_ids.append(ids)
+            out_mask.append([1] * len(ids))
+        return {"input_ids": out_ids, "attention_mask": out_mask}
+
+    return process_batch
