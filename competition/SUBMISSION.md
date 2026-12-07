@@ -19,9 +19,9 @@ The text-mode offline bake called the HF tokenizer once per row, then ran a seco
 
 ## Result
 
-Reference row `mistral-small-4-data-processing-cpu16`, CPU only, 16 map workers pinned on CPUs 0–15, whole pinned FineWeb-Edu 100k-row sample per launch, 3 interleaved repeats per side plus one discarded warm-up per side, base `70cd62be9e925056afac9b8fa005bb72573079f8`. Measured on Modal CPU containers (H100-class host).
+Reference row `mistral-small-4-data-processing-cpu16`, CPU only, 16 map workers pinned on CPUs 0–15, whole pinned FineWeb-Edu 100k-row sample per launch, 3 interleaved repeats per side plus one discarded warm-up per side, base `e29d6fc1fda512c1cdfdeb8ee79fccf36c4992d9` (head `8e92b9acb7a297265c4e8d67a8e5f561c0055faa`). Measured on Modal CPU containers (H100-class host, 16 vCPU, no GPU).
 
-- whole sample: 2,787.0 → 3,717.3 rows/s = **1.334 (+33.4%)**, the only point, outside noise. Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch.
+- whole sample: 3,039.2 → 3,878.8 rows/s = **1.276 (+27.6%)**, the only point, outside noise (per-repeat total_s base 33.7/31.3/32.9, head 25.8/25.8/26.2). Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch. Full record: competition/result.json.
 
 ## How to reproduce
 
@@ -29,7 +29,7 @@ Reference row `mistral-small-4-data-processing-cpu16`, CPU only, 16 map workers 
 HALO_BATCHED_TEXT_TOKENIZE=1 python scripts/benchmarks/reference/compare.py measure mistral-small-4-data-processing-cpu16
 ```
 
-No GPUs (CPU row, 16 cores); ~8 minutes from an empty scratch root and HF cache including downloads. Full A/B: `python scripts/benchmarks/reference/compare.py run mistral-small-4-data-processing-cpu16 --base 70cd62be9e925056afac9b8fa005bb72573079f8`; report: `python scripts/benchmarks/reference/compare.py report <root>/results/mistral-small-4-data-processing-cpu16`.
+No GPUs (CPU row, 16 cores); ~8 minutes from an empty scratch root and HF cache including downloads. Full A/B: `python scripts/benchmarks/reference/compare.py run mistral-small-4-data-processing-cpu16 --base e29d6fc1fda512c1cdfdeb8ee79fccf36c4992d9`; report: `python scripts/benchmarks/reference/compare.py report <root>/results/mistral-small-4-data-processing-cpu16`.
 
 ## What it builds on
 
