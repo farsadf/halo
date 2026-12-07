@@ -125,7 +125,10 @@ def _drop_rejected_rows(
         tokenized,
         is_valid_example,
         desc=f"filtering {split_name}",
-        num_proc=resolve_map_num_proc(config.num_proc),
+        # A rejection scan reads one column and drops rows; spawning the full map worker pool to do it
+        # costs more in process spawn and arrow IPC than the scan itself, so run it in this process.
+        # The filter result is identical at any num_proc.
+        num_proc=1,
     )
     filtered_len = len(tokenized)
 
