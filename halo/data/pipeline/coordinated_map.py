@@ -7,6 +7,7 @@ import dataclasses
 import functools
 import inspect
 import logging
+import math
 import os
 import shutil
 import types
@@ -556,8 +557,11 @@ def coordinated_pack(
     def pack_rows(**operation_kwargs) -> Dataset:
         if not len(dataset):  # inside the work, so a rank's empty shard raises on every rank
             raise ValueError(f"Cannot pack the {split} split: it has no rows.")
+        # One task per worker, not per batch_start: each start is still packed alone by _pack_batches
+        # (TRL's per-batch unit), so the packed rows and their order are unchanged.
+        task_batch = max(1, math.ceil(len(batch_starts) / num_proc))
         return batch_starts.with_format("arrow").map(
-            pack, batched=True, batch_size=1, remove_columns=["batch_start"], desc=operation_name, **operation_kwargs
+            pack, batched=True, batch_size=task_batch, remove_columns=["batch_start"], desc=operation_name, **operation_kwargs
         )
 
     packed = coordinated_dataset_operation(

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 import torch
-from datasets import Dataset, Features
+from datasets import Dataset, Features, Sequence, Value
 from jinja2 import TemplateError
 from PIL import UnidentifiedImageError
 from PIL.Image import DecompressionBombError
@@ -242,6 +242,14 @@ def tokenize_dataset(
 
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
     if config.mode == "text" and BATCHED_TEXT_TOKENIZE:
+        # Fused variant: the map drops the rows the rejection filter would (invalid/empty text,
+        # empty final ids), so no second pass materializes the corpus; and when packing, the
+        # attention_mask column is omitted — coordinated_pack drops it before packing anyway,
+        # so the published artifact's digests are unchanged.
+        emit_mask = not config.pack_sequences
+        map_kwargs: dict[str, Any] = {}
+        if not emit_mask:
+            map_kwargs["features"] = Features({"input_ids": Sequence(Value("int64"))})
         tokenized = coordinated_map(
             dataset,
             build_batched_text_row_processor(
@@ -250,12 +258,29 @@ def tokenize_dataset(
                 text_field=config.text_field,
                 append_eos=config.append_eos,
                 truncate=not config.pack_sequences,
+                drop_rejected=True,
+                emit_mask=emit_mask,
             ),
             desc=f"tokenizing {split_name}",
             num_proc=resolve_map_num_proc(config.num_proc),
             # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
             remove_columns=list(dataset.column_names),
             batched=True,
+            batch_size=4096,
+            writer_batch_size=8192,
+            **map_kwargs,
+        )
+        original_len = len(dataset)
+        filtered_len = len(tokenized)
+        if original_len > 0 and filtered_len == 0:
+            raise ValueError(
+                f"Every example in the '{split_name}' split was dropped during tokenization "
+                f"({original_len} → 0). The usual cause is a wrong field name (check conversation_field / "
+                f"text_field) or an assistant_message_template that does not match the rendered assistant "
+                f"turn, not max_length={config.max_length}. Inspect one raw example against the config."
+            )
+        report_rejected_rows(
+            original_len, filtered_len, f"tokenization of '{split_name}' (rows over max_length={config.max_length})"
         )
     else:
         tokenized = coordinated_map(
@@ -266,17 +291,17 @@ def tokenize_dataset(
             # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
             remove_columns=list(dataset.column_names),
         )
-    tokenized = _drop_rejected_rows(
-        tokenized,
-        config,
-        split_name,
-        stage="tokenization",
-        cause=(
-            "a wrong field name (check conversation_field / text_field) or an "
-            "assistant_message_template that does not match the rendered assistant turn"
-        ),
-        context=f"tokenization of '{split_name}' (rows over max_length={config.max_length})",
-    )
+        tokenized = _drop_rejected_rows(
+            tokenized,
+            config,
+            split_name,
+            stage="tokenization",
+            cause=(
+                "a wrong field name (check conversation_field / text_field) or an "
+                "assistant_message_template that does not match the rendered assistant turn"
+            ),
+            context=f"tokenization of '{split_name}' (rows over max_length={config.max_length})",
+        )
     tokenized = _bake_labels(tokenized, tokenizer, config, split_name, eos_token_ids)
     _reject_fully_masked_labels(tokenized, split_name)
     return tokenized

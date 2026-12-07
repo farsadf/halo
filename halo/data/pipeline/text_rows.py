@@ -241,10 +241,14 @@ def build_batched_text_row_processor(
     text_field: str = "text",
     append_eos: bool = True,
     truncate: bool = True,
+    drop_rejected: bool = False,
+    emit_mask: bool = True,
 ) -> Callable[[dict[str, list[Any]]], dict[str, list[list[int]]]]:
     """Batched twin of :func:`build_text_row_processor`: encodes all non-empty texts of the batch in one
-    ``tokenizer(...)`` call, then applies the same EOS append, truncation and rejection-row rules per row,
-    so the mapped output is row-for-row identical to the per-row map."""
+    ``tokenizer(...)`` call, then applies the same EOS append, truncation and rejection rules per row.
+    With ``drop_rejected`` the map emits only the rows the rejection filter would keep (identical row
+    sequence, so the packed artifact is unchanged); with ``emit_mask=False`` the ``attention_mask``
+    column is omitted — safe only when packing discards it (``pack_sequences``)."""
     eos_id = tokenizer.eos_token_id
 
     def process_batch(batch: dict[str, list[Any]]) -> dict[str, list[list[int]]]:
@@ -260,21 +264,29 @@ def build_batched_text_row_processor(
         add_eos = append_eos and eos_id is not None
         cap = (max_length - 1 if add_eos else max_length) if truncate else None
         out_ids: list[list[int]] = []
-        out_mask: list[list[int]] = []
+        out_mask: list[list[int]] | None = [] if emit_mask else None
         next_enc = 0
         for text, ok in zip(texts, keep):
             if not ok:
-                out_ids.append([0])
-                out_mask.append([0])
+                if not drop_rejected:
+                    out_ids.append([0])
+                    if out_mask is not None:
+                        out_mask.append([0])
                 continue
-            ids = list(enc[next_enc])
+            ids = enc[next_enc]  # owned by this call: mutate in place instead of copying
             next_enc += 1
             if cap is not None and len(ids) > cap:
-                ids = ids[:cap]
+                del ids[cap:]
             if add_eos:
-                ids = ids + [eos_id]
+                ids.append(eos_id)
+            if drop_rejected and not ids:
+                continue
             out_ids.append(ids)
-            out_mask.append([1] * len(ids))
-        return {"input_ids": out_ids, "attention_mask": out_mask}
+            if out_mask is not None:
+                out_mask.append([1] * len(ids))
+        result: dict[str, list[list[int]]] = {"input_ids": out_ids}
+        if out_mask is not None:
+            result["attention_mask"] = out_mask
+        return result
 
     return process_batch
