@@ -244,7 +244,8 @@ def build_batched_text_row_processor(
     truncate: bool = True,
     drop_rejected: bool = False,
     emit_mask: bool = True,
-) -> Callable[[dict[str, list[Any]]], Any]:  # returns a pa.Table of list<int64> columns
+    fast_backend_encode: bool = False,
+) -> Callable[[dict[str, list[Any]]], Any]:  # returns a pa.Table of list<int32>/list<int8> columns
     """Batched twin of :func:`build_text_row_processor`: encodes all non-empty texts of the batch in one
     ``tokenizer(...)`` call, then applies the same EOS append, truncation and rejection rules per row.
     With ``drop_rejected`` the map emits only the rows the rejection filter would keep (identical row
@@ -257,25 +258,37 @@ def build_batched_text_row_processor(
         keep = [isinstance(text, str) and bool(text) for text in texts]
         enc: list[list[int]] = []
         if any(keep):
-            enc = tokenizer(
-                [text for text, ok in zip(texts, keep) if ok],
-                add_special_tokens=False,
-                truncation=False,
-                # The mask is never read from this call (emit_mask builds [1]*len itself), so do not
-                # materialize ~100M discarded mask ints per corpus.
-                return_attention_mask=False,
-            )["input_ids"]
+            kept_texts = [text for text, ok in zip(texts, keep) if ok]
+            backend = getattr(tokenizer, "backend_tokenizer", None)
+            if fast_backend_encode and backend is not None and hasattr(backend, "encode_batch_fast"):
+                # encode_batch_fast only skips offset tracking ("offsets will be all zeros"); we read
+                # .ids only, so ids are identical. Mirror the transformers wrapper's backend state
+                # (tokenization_utils_tokenizers.py): no truncation/padding, and encode_special_tokens
+                # from split_special_tokens.
+                backend.no_truncation()
+                backend.no_padding()
+                if backend.encode_special_tokens != tokenizer.split_special_tokens:
+                    backend.encode_special_tokens = tokenizer.split_special_tokens
+                enc = [e.ids for e in backend.encode_batch_fast(kept_texts, add_special_tokens=False)]
+            else:
+                enc = tokenizer(
+                    kept_texts,
+                    add_special_tokens=False,
+                    truncation=False,
+                    # The mask is never read from this call (emit_mask builds it itself), so do not
+                    # materialize ~100M discarded mask ints per corpus.
+                    return_attention_mask=False,
+                )["input_ids"]
         add_eos = append_eos and eos_id is not None
         cap = (max_length - 1 if add_eos else max_length) if truncate else None
         out_ids: list[list[int]] = []
-        out_mask: list[list[int]] | None = [] if emit_mask else None
+        reject_rows: list[int] = []
         next_enc = 0
         for text, ok in zip(texts, keep):
             if not ok:
                 if not drop_rejected:
                     out_ids.append([0])
-                    if out_mask is not None:
-                        out_mask.append([0])
+                    reject_rows.append(len(out_ids) - 1)
                 continue
             ids = enc[next_enc]  # owned by this call: mutate in place instead of copying
             next_enc += 1
@@ -286,14 +299,20 @@ def build_batched_text_row_processor(
             if drop_rejected and not ids:
                 continue
             out_ids.append(ids)
-            if out_mask is not None:
-                out_mask.append([1] * len(ids))
         # Return Arrow columns directly: the datasets writer then takes write_table and skips its
-        # OptimizedTypedSequence conversion of nested python lists (~0.8 s per shard). Same values,
-        # same list<int64> type, same row order, so the written cache and digests are unchanged.
-        columns = {"input_ids": pa.array(out_ids, type=pa.list_(pa.int64()))}
-        if out_mask is not None:
-            columns["attention_mask"] = pa.array(out_mask, type=pa.list_(pa.int64()))
+        # OptimizedTypedSequence conversion of nested python lists (~0.8 s per shard). Store the same
+        # widths the per-row path stores (list<int32> ids, list<int8> mask), so the artifact is
+        # byte-identical, not just digest-identical. pa.array raises on int32 overflow rather than
+        # wrapping. The mask is built in Arrow from the ids' offsets over a ones buffer, zeroed on
+        # rejection rows — same values as [1]*len / [0].
+        ids_arr = pa.array(out_ids, type=pa.list_(pa.int32()))
+        columns: dict[str, pa.Array] = {"input_ids": ids_arr}
+        if emit_mask:
+            offsets = ids_arr.offsets.to_numpy()
+            mask_flat = np.ones(int(offsets[-1]), dtype=np.int8)
+            for r in reject_rows:
+                mask_flat[offsets[r] : offsets[r + 1]] = 0
+            columns["attention_mask"] = pa.ListArray.from_arrays(ids_arr.offsets, pa.array(mask_flat, type=pa.int8()))
         return pa.table(columns)
 
     return process_batch

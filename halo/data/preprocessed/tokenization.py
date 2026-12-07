@@ -264,6 +264,9 @@ def tokenize_dataset(
                 truncate=not config.pack_sequences,
                 drop_rejected=False,
                 emit_mask=True,
+                # Only the hf backend's Rust tokenizer has encode_batch_fast; under gigatoken the
+                # proxy's backend_tokenizer forwards to HF, so keep the wrapper there.
+                fast_backend_encode=config.tokenizer_backend == "hf",
             ),
             desc=f"tokenizing {split_name}",
             num_proc=resolve_map_num_proc(config.num_proc),
