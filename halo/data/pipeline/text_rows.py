@@ -260,6 +260,9 @@ def build_batched_text_row_processor(
                 [text for text, ok in zip(texts, keep) if ok],
                 add_special_tokens=False,
                 truncation=False,
+                # The mask is never read from this call (emit_mask builds [1]*len itself), so do not
+                # materialize ~100M discarded mask ints per corpus.
+                return_attention_mask=False,
             )["input_ids"]
         add_eos = append_eos and eos_id is not None
         cap = (max_length - 1 if add_eos else max_length) if truncate else None

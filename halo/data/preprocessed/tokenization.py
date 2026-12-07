@@ -266,8 +266,11 @@ def tokenize_dataset(
             # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
             remove_columns=list(dataset.column_names),
             batched=True,
-            batch_size=4096,
-            writer_batch_size=8192,
+            # One batch per worker (16 workers x ~6250 rows) instead of 4096: fewer tokenizer calls,
+            # keep-lists and writer flushes. Rows are independent and order-preserving, so the
+            # packed artifact is unchanged.
+            batch_size=8192,
+            writer_batch_size=16384,
             **map_kwargs,
         )
         original_len = len(dataset)

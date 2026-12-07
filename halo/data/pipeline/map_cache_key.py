@@ -84,20 +84,31 @@ def _template_sig(chat_template: Any) -> str | None:
     return None
 
 
+_content_sig_memo: dict[int, tuple[Any, str | None]] = {}
+
+
 def _tokenizer_content_sig(val: Any) -> str | None:
     """Content hash of what a tokenizer does to text: its fast backend's state minus the per-call keys, else its
     vocab. ``None`` when neither is readable, warned once per type when reading raised: the ``name_or_path``
-    fallback then misses the cache on every resume leg and reuses it across a same-path content change."""
+    fallback then misses the cache on every resume leg and reuses it across a same-path content change.
+
+    Memoized per process on ``id(val)`` (the memo holds the object, so the id stays valid): hashing the 17 MB
+    backend state costs ~0.35 s, and the same tokenizer object is hashed once per map in every worker."""
+    memo = _content_sig_memo.get(id(val))
+    if memo is not None and memo[0] is val:
+        return memo[1]
+    sig: str | None = None
     try:
         backend = getattr(val, "backend_tokenizer", None)
         if backend is not None:
             state = json.loads(backend.to_str())
             for key in _MUTABLE_BACKEND_STATE_KEYS:
                 state.pop(key, None)
-            return hashlib.md5(json.dumps(state, sort_keys=True).encode()).hexdigest()[:16]
-        get_vocab = getattr(val, "get_vocab", None)
-        if callable(get_vocab):
-            return hashlib.md5(json.dumps(sorted(get_vocab().items())).encode()).hexdigest()[:16]
+            sig = hashlib.md5(json.dumps(state, sort_keys=True).encode()).hexdigest()[:16]
+        else:
+            get_vocab = getattr(val, "get_vocab", None)
+            if callable(get_vocab):
+                sig = hashlib.md5(json.dumps(sorted(get_vocab().items())).encode()).hexdigest()[:16]
     except Exception as exc:
         # Not narrowable: ``to_str`` raises a bare ``Exception`` for a custom Python component, and a
         # remote-code ``get_vocab`` raises whatever it raises (bytes keys fail ``json.dumps``).
@@ -113,8 +124,8 @@ def _tokenizer_content_sig(val: Any) -> str | None:
             exc,
             getattr(val, "name_or_path", None),
         )
-        return None
-    return None
+    _content_sig_memo[id(val)] = (val, sig)
+    return sig
 
 
 def _leaf_tokenizer_identity(val: Any) -> str | None:
