@@ -28,9 +28,15 @@ The published packed artifact is byte-identical to base (the kit's `batch_digest
 
 ## Result
 
-Reference row `mistral-small-4-data-processing-cpu16`, CPU only, 16 map workers pinned on CPUs 0–15, whole pinned FineWeb-Edu 100k-row sample per launch, 3 interleaved repeats per side plus one discarded warm-up per side, base `e29d6fc1fda512c1cdfdeb8ee79fccf36c4992d9` (head `8e92b9acb7a297265c4e8d67a8e5f561c0055faa`). Measured on Modal CPU containers (H100-class host, 16 vCPU, no GPU).
+Reference row `mistral-small-4-data-processing-cpu16`, CPU only, 16 map workers pinned on CPUs 0–15, whole pinned
+FineWeb-Edu 100k-row sample per launch, 3 interleaved repeats per side plus one discarded warm-up per side, base
+`e29d6fc1fda512c1cdfdeb8ee79fccf36c4992d9`, head `b5b52ebe9172`. Measured on Modal CPU containers (H100-class host,
+16 vCPU, no GPU).
 
-- whole sample: 3,039.2 → 3,878.8 rows/s = **1.276 (+27.6%)**, the only point, outside noise (per-repeat total_s base 33.7/31.3/32.9, head 25.8/25.8/26.2). Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch. Full record: competition/result.json.
+- whole sample: 4,148.5 → 6,312.3 rows/s = **1.522 (+52.2%)**, the only point, outside noise (per-repeat total_s base
+  24.99/24.11/23.88, head 16.07/15.84/15.12). Checks passed on every repeat: inputs, batch_digests, cold_launches,
+  whole_launch. The published packed artifact is byte-identical to base (same stored widths). Full record:
+  competition/result.json.
 
 ## How to reproduce
 

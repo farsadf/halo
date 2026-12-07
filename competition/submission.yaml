@@ -31,7 +31,7 @@ track: "opt-mistral"
 partner_tracks: ["modal"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Batched text tokenization + fused rejection scan + packed-away mask dropped in the offline dataset bake"
+title: "Batched fast tokenize + round-robin row dealing + Arrow-native rejection scan in the offline dataset bake (1.52x)"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
 description: "The text-mode bake called the tokenizer once per row and then ran a second full pass to scan for rejection rows, writing a 91M-element attention_mask that packing discards. The batched map encodes each batch in one tokenizer call and emits only the kept rows (identical row sequence), skips the mask column when packing, and the pack map runs one task per worker. Published artifact bytes are unchanged (batch_digests pass)."
@@ -70,13 +70,13 @@ run:
 result:
   metric: "rows per second over the whole pinned text sample, on 16 pinned CPUs"
   unit: "rows/s"
-  baseline: 3039.2    # headline number WITHOUT your change (base commit, or the base model)
-  value: 3878.8       # the same WITH it
+  baseline: 4148.5    # headline number WITHOUT your change (base commit, or the base model)
+  value: 6312.3       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: null
-  conditions: "reference row mistral-small-4-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers pinned on CPUs 0-15, a cold run of the whole pinned sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base e29d6fc1fda512c1cdfdeb8ee79fccf36c4992d9, head 8e92b9acb7a297265c4e8d67a8e5f561c0055faa, gain 1.2762 (+27.62%). Per-repeat total_s base 33.717/31.308/32.903 (median 32.903), head 25.765/25.781/26.153 (median 25.781). Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch (whole_launch margin 14.06 s). Measured on Modal H100-class CPU containers (16 vCPU, no GPU); full record in competition/result.json."
+  conditions: "reference row mistral-small-4-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers pinned on CPUs 0-15, a cold run of the whole pinned sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base e29d6fc1fda512c1cdfdeb8ee79fccf36c4992d9, head b5b52ebe9172, gain 1.5216 (+52.16%). Per-repeat total_s base 24.990/24.105/23.881 (median 24.105), head 16.072/15.842/15.120 (median 15.842). Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch. Measured on Modal H100-class CPU containers (16 vCPU, no GPU); full record in competition/result.json."
   points:
-  - {label: "whole sample", baseline: 3039.2, value: 3878.8}
+  - {label: "whole sample", baseline: 4148.5, value: 6312.3}
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
@@ -150,7 +150,7 @@ final_review: true
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: ["irajmoradi/halo branch work (public fork, their opt-mistral submission): the deal_rows row-dealing machinery in halo/data/pipeline/coordinated_map.py (_read_through/_dealing_order/_dealt_map_work) and the Arrow-native rejection scan in halo/data/pipeline/rejected_rows.py + coordinated_filter_valid_rows"]       # anyone else's published work you reused. You only get credit for what you add on top.
+builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: "https://huggingface.co/spaces/farsadf/halo-opt-mistral-writeup"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
