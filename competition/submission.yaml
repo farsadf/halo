@@ -34,7 +34,7 @@ partner_tracks: ["modal"]
 title: "Batched fast tokenize + round-robin row dealing + Arrow-native rejection scan in the offline dataset bake (1.52x)"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "The text-mode bake called the tokenizer once per row and then ran a second full pass to scan for rejection rows, writing a 91M-element attention_mask that packing discards. The batched map encodes each batch in one tokenizer call and emits only the kept rows (identical row sequence), skips the mask column when packing, and the pack map runs one task per worker. Published artifact bytes are unchanged (batch_digests pass)."
+description: "The text-mode bake called the tokenizer once per row through the transformers wrapper, gave each of the 16 map workers a contiguous shard (shards hold 0.93-1.15x the mean text, so the longest set the wall time), re-scanned every tokenized row in a second worker-pool filter, and stored ids as int64. Now: one backend.encode_batch_fast call per 8192-row batch (hf backend only, ids identical) returning an Arrow table at base's stored widths (int32 ids, int8 mask), rows dealt round-robin to the workers (deal_rows) with ordered read-back, the rejection scan judged in one in-process Arrow pass, one pack task per worker, fork-inherited map callables, and a memoized tokenizer cache-key hash. The packed artifact is identical to base in values and storage widths (batch_digests/content_sha256 pass)."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it

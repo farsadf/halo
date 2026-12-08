@@ -24,7 +24,9 @@ mask built from the ids' offsets); deals rows to the workers round-robin (`deal_
 output back in input order through an indices mapping; judges the rejection rows in one Arrow pass in-process
 (`valid_example_mask`); and the pack map runs one task per worker. Map workers also reuse the parent's callable
 via a fork-inherited registry instead of re-parsing the tokenizer, and the tokenizer content hash is memoized.
-The published packed artifact is byte-identical to base (the kit's `batch_digests` pass).
+The packed artifact matches base in values and storage widths (byte-identical layout); the kit's `batch_digests`/`content_sha256` pass on every repeat.
+
+The batched text map is gated behind `HALO_BATCHED_TEXT_TOKENIZE` (default on; the base commit never reads it). The other changes are ungated and apply on every path: the single-process rejection scan, the Arrow-native rejection filter in `coordinated_map_and_filter`, the pack task grouping, the fork callable registry and the memoized tokenizer hash. Unpacked text artifacts also take the batched path.
 
 ## Result
 
@@ -35,7 +37,7 @@ FineWeb-Edu 100k-row sample per launch, 3 interleaved repeats per side plus one 
 
 - whole sample: 4,148.5 → 6,312.3 rows/s = **1.522 (+52.2%)**, the only point, outside noise (per-repeat total_s base
   24.99/24.11/23.88, head 16.07/15.84/15.12). Checks passed on every repeat: inputs, batch_digests, cold_launches,
-  whole_launch. The published packed artifact is byte-identical to base (same stored widths). Full record:
+  whole_launch. The packed artifact matches base in values and storage widths (byte-identical layout). Full record:
   competition/result.json.
 
 ## How to reproduce

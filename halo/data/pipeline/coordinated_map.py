@@ -23,6 +23,7 @@ from datasets import Dataset, DatasetDict, LargeList, List, load_from_disk
 from datasets import Image as ImageFeature
 from datasets import fingerprint as hf_fingerprint
 from datasets.table import InMemoryTable
+import multiprocess
 from multiprocess.reduction import ForkingPickler
 from trl.data_utils import _pack_bfd, _pack_wrapped
 
@@ -184,9 +185,8 @@ class _PickledOnceCallable:
         return self._fn(*args, **kwargs)
 
     def __reduce__(self):
-        import multiprocessing
-
-        if multiprocessing.get_start_method(allow_none=True) == "fork":
+        # datasets forks its pool with multiprocess, so read the start method from that package, not stdlib.
+        if multiprocess.get_start_method(allow_none=True) == "fork":
             return _registry_load_map_callable, (self._cache_key,)
         if self._payload is None:
             # The pickler the pool's task queue uses, so a worker rebuilds what a per-task pickle would carry.
@@ -715,7 +715,12 @@ def coordinated_pack(
         # (TRL's per-batch unit), so the packed rows and their order are unchanged.
         task_batch = max(1, math.ceil(len(batch_starts) / num_proc))
         return batch_starts.with_format("arrow").map(
-            pack, batched=True, batch_size=task_batch, remove_columns=["batch_start"], desc=operation_name, **operation_kwargs
+            pack,
+            batched=True,
+            batch_size=task_batch,
+            remove_columns=["batch_start"],
+            desc=operation_name,
+            **operation_kwargs,
         )
 
     packed = coordinated_dataset_operation(
