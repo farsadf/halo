@@ -87,6 +87,12 @@ def _template_sig(chat_template: Any) -> str | None:
 _content_sig_memo: dict[int, tuple[Any, str | None]] = {}
 
 
+def prewarm_tokenizer_content_sig(tokenizer: Any) -> None:
+    """Compute and memoize :func:`_tokenizer_content_sig` for ``tokenizer`` now, so the first map's cache-key
+    hashing does not pay the 17 MB backend serialization inside the bake. No-op for a non-tokenizer."""
+    _tokenizer_content_sig(tokenizer)
+
+
 def _tokenizer_content_sig(val: Any) -> str | None:
     """Content hash of what a tokenizer does to text: its fast backend's state minus the per-call keys, else its
     vocab. ``None`` when neither is readable, warned once per type when reading raised: the ``name_or_path``

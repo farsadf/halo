@@ -157,7 +157,7 @@ writeup: "https://huggingface.co/spaces/farsadf/halo-opt-mistral-writeup"       
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: ["competition/result.json"]       # paths with logs, traces or profiles
-agents: [{name: "Mistral Vibe", model: "mistral-large-4-0"}]          # coding agents used: - {name: "Claude Code", model: "..."}
+agents: [{name: "Mistral Vibe", model: "mistral-large-4-0"}, {name: "Claude Code", model: "claude-fable-5-2"}]          # coding agents used: - {name: "Claude Code", model: "..."}
 notes: ""           # free form: anything else the judges should know
 limitations: ""     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same

@@ -3,6 +3,7 @@ arguments, input, staging and the publish to a local path, S3 or the Hub."""
 
 import contextlib
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import os
 import shutil
@@ -20,6 +21,7 @@ from halo.checkpoint.atomic import DISPLACED_SUFFIX, clear_staging_path
 from halo.data.collators.collator_rules import reject_unpackable_family
 from halo.data.conversation import TEMPLATE_COLUMN_KNOBS
 from halo.data.pipeline.coordinated_map import dataset_num_proc_override, ensure_cache_dir, scratch_dataset_maps
+from halo.data.pipeline.map_cache_key import prewarm_tokenizer_content_sig
 from halo.data.preprocessed.metadata import PreprocessingConfig
 from halo.data.preprocessed.preparation import preprocess_dataset
 from halo.data.render_columns import reject_missing_render_column
@@ -344,8 +346,20 @@ def run_dataset_preparation(args: PrepareDatasetArguments, config: Preprocessing
             staged = stage_local_output(destination, args.overwrite)
         else:
             staged = stage_remote_output(output_type, output_key, scratch, args)
-        tokenizer_or_processor = load_vlm_processor(config) if config.is_vlm else load_tokenizer(config)
-        dataset = load_input_dataset(args)
+        # The tokenizer load (a 17 MB JSON parse), the input load (parquet/Arrow IO) and the tokenizer's
+        # content-hash prewarm are independent reads; run them together instead of three serial waits.
+        # Same objects either way, so the bake is unchanged.
+        def _load_tokenizer_and_prewarm():
+            tok = load_vlm_processor(config) if config.is_vlm else load_tokenizer(config)
+            if not config.is_vlm:
+                prewarm_tokenizer_content_sig(tok)
+            return tok
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            tokenizer_future = pool.submit(_load_tokenizer_and_prewarm)
+            dataset_future = pool.submit(load_input_dataset, args)
+            tokenizer_or_processor = tokenizer_future.result()
+            dataset = dataset_future.result()
         require_declared_columns(dataset, config, args.input)
         try:
             bake(dataset, tokenizer_or_processor, config, staged, scratch)

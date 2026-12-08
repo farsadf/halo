@@ -54,6 +54,8 @@ TRL's `_pack_bfd` is reused as-is. The `deal_rows` row-dealing machinery (`_read
 
 ## Limits
 
+The changes are not all text-mode-only: the single-process rejection scan, the Arrow-native rejection filter, pack task grouping, the fork callable registry and the memoized hash are ungated and also affect chat/VLM and unpacked-text paths (same output, verified by the same digest checks on the judged row; not separately measured on those paths).
+
 Text mode only (`mode: text`); chat/VLM paths and unpacked text artifacts (`pack_sequences: false`, which publishes attention_mask) keep the old per-row map and filter. The fused rejection path preserves the exact kept-row sequence, verified by the kit's batch_digests and by a local per-row vs batched parity test. Not measured: tokenization-row clock, other tokenizers, multi-node.
 
 ## Acknowledgment
