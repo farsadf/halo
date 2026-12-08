@@ -48,7 +48,7 @@ No GPUs (CPU row, 16 cores); ~8 minutes from an empty scratch root and HF cache 
 
 ## What it builds on
 
-Nothing — TRL's `_pack_bfd` is reused as-is; all changes are in Halo's own pipeline code.
+TRL's `_pack_bfd` is reused as-is. The `deal_rows` row-dealing machinery (`_read_through`/`_dealing_order`/`_dealt_map_work` in `halo/data/pipeline/coordinated_map.py`) and the Arrow-native rejection scan (`valid_example_mask` in `halo/data/pipeline/rejected_rows.py`, `coordinated_filter_valid_rows`) are adapted from the public fork `irajmoradi/halo` (branch `work`); credited in `builds_on` in the manifest. Everything else is our own.
 
 ## Limits
 
