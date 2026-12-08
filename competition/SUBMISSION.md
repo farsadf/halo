@@ -35,8 +35,8 @@ FineWeb-Edu 100k-row sample per launch, 3 interleaved repeats per side plus one 
 `e29d6fc1fda512c1cdfdeb8ee79fccf36c4992d9`, head `4e5649bfc53d9689fd2c9e6d78b94da25f1319ad`. Measured on Modal CPU
 containers (H100-class host, 16 vCPU, no GPU).
 
-- whole sample: 3,094.8 → 3,914.2 rows/s = **1.265 (+26.5%)**, the only point, outside noise (noise margin 0.106;
-  per-repeat total_s base 30.38/32.31/32.82, head 24.62/25.67/25.55). Checks passed on every repeat: inputs, batch_digests, cold_launches,
+- whole sample: 3,032.1 → 4,045.0 rows/s = **1.334 (+33.4%)**, the only point, outside noise (noise margin 0.087;
+  per-repeat total_s base 33.33/32.24/32.98, head 25.24/23.82/24.72). Checks passed on every repeat: inputs, batch_digests, cold_launches,
   whole_launch. The packed artifact matches base in values and storage widths (byte-identical layout). Full record:
   competition/result.json.
 
