@@ -32,11 +32,11 @@ The batched text map is gated behind `HALO_BATCHED_TEXT_TOKENIZE` (default on; t
 
 Reference row `mistral-small-4-data-processing-cpu16`, CPU only, 16 map workers pinned on CPUs 0–15, whole pinned
 FineWeb-Edu 100k-row sample per launch, 3 interleaved repeats per side plus one discarded warm-up per side, base
-`e29d6fc1fda512c1cdfdeb8ee79fccf36c4992d9`, head `b5b52ebe9172`. Measured on Modal CPU containers (H100-class host,
-16 vCPU, no GPU).
+`e29d6fc1fda512c1cdfdeb8ee79fccf36c4992d9`, head `4e5649bfc53d9689fd2c9e6d78b94da25f1319ad`. Measured on Modal CPU
+containers (H100-class host, 16 vCPU, no GPU).
 
-- whole sample: 4,148.5 → 6,312.3 rows/s = **1.522 (+52.2%)**, the only point, outside noise (per-repeat total_s base
-  24.99/24.11/23.88, head 16.07/15.84/15.12). Checks passed on every repeat: inputs, batch_digests, cold_launches,
+- whole sample: 3,094.8 → 3,914.2 rows/s = **1.265 (+26.5%)**, the only point, outside noise (noise margin 0.106;
+  per-repeat total_s base 30.38/32.31/32.82, head 24.62/25.67/25.55). Checks passed on every repeat: inputs, batch_digests, cold_launches,
   whole_launch. The packed artifact matches base in values and storage widths (byte-identical layout). Full record:
   competition/result.json.
 
